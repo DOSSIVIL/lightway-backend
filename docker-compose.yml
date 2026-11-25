@@ -1,0 +1,31 @@
+services:
+  api-gateway:
+    build: .
+    command: ["node", "dist/apps/api-gateway/main.js"]
+    environment:
+      PORT: 3000
+      USERS_SERVICE_URL: http://users-service:3001
+    ports:
+      - "3000:3000"
+    depends_on:
+      users-service:
+        condition: service_healthy
+
+  users-service:
+    build: .
+    command: ["node", "dist/apps/users-service/main.js"]
+    environment:
+      USERS_SERVICE_PORT: 3001
+    expose:
+      - "3001"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "require('http').get('http://127.0.0.1:3001/health', (response) => process.exit(response.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 3s
+      retries: 5
