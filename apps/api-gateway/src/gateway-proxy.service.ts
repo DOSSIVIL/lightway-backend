@@ -2,17 +2,16 @@ import { Injectable, Logger } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 import * as http from 'node:http';
 import * as https from 'node:https';
-import type {
-  IncomingHttpHeaders,
-  OutgoingHttpHeaders,
-} from 'node:http';
+import type { IncomingHttpHeaders, OutgoingHttpHeaders } from 'node:http';
 
 const USER_SERVICE_ROUTES = new Set([
   'users',
   'auth',
   'profile',
   'roles',
+  'permissions',
   'partners',
+  'mail',
 ]);
 
 const HOP_BY_HOP_HEADERS = new Set([

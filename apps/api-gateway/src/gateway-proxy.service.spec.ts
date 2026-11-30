@@ -72,6 +72,31 @@ describe('GatewayProxyService', () => {
       });
   });
 
+  it('forwards email endpoints to the users service', async () => {
+    await request(app.getHttpServer())
+      .post('/mail/welcome')
+      .send({ userId: 'a0f86b3f-d6a8-4fe9-9f31-cf590f22c7de' })
+      .expect(200)
+      .expect({
+        method: 'POST',
+        url: '/mail/welcome',
+        body: JSON.stringify({
+          userId: 'a0f86b3f-d6a8-4fe9-9f31-cf590f22c7de',
+        }),
+      });
+  });
+
+  it('forwards the permissions endpoint to the users service', async () => {
+    await request(app.getHttpServer())
+      .get('/permissions')
+      .expect(200)
+      .expect({
+        method: 'GET',
+        url: '/permissions',
+        body: '',
+      });
+  });
+
   it('keeps the gateway health endpoint local', async () => {
     await request(app.getHttpServer())
       .get('/health')

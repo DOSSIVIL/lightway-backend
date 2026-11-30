@@ -5,11 +5,11 @@ applications:
 
 - **API Gateway** (`apps/api-gateway`) is the public HTTP entry point on port
   `3000`. It forwards `/users`, `/auth`, `/profile`, `/roles`, and `/partners`
-  requests to the users service, preserving the HTTP method, path, query,
-  headers, and request body.
+  and `/mail` requests to the users service, preserving the HTTP method, path,
+  query, headers, and request body.
 - **Users Service** (the existing NestJS application under `src`) runs on port
-  `3001` by default. Its controllers and domain modules are scaffolds; business
-  endpoints still need to be implemented.
+  `3001` by default. It owns the user CRUD, email workflows, and the supporting
+  PostgreSQL persistence.
 
 ## Code organization
 
@@ -20,6 +20,8 @@ feature, inspired by HMVC:
 - `auth`, `profile`, `roles`, and `partners` each own their controller,
   service, and module. Feature-specific DTOs, entities, and strategies live
   alongside the feature that uses them.
+- `users` also owns the repository and DTOs for user administration; its
+  `mail` subfeature owns email templates and Gmail SMTP delivery.
 - Controllers handle HTTP routes, services hold business logic, and
   repositories/entities are responsible for persistence.
 
