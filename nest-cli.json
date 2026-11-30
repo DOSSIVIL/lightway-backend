@@ -24,7 +24,9 @@
       "entryFile": "main",
       "sourceRoot": "src",
       "compilerOptions": {
-        "tsConfigPath": "tsconfig.build.json"
+        "tsConfigPath": "tsconfig.build.json",
+        "assets": ["modules/users/mail/templates/**/*"],
+        "watchAssets": true
       }
     }
   }
