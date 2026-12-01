@@ -17,6 +17,10 @@ async function bootstrap() {
     .setTitle('Lightway Cameroon API')
     .setDescription('Users management and email endpoints')
     .setVersion('1.0')
+    .addBearerAuth(
+      { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
+      'bearer',
+    )
     .build();
   SwaggerModule.setup(
     'api/docs',

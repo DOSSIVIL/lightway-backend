@@ -183,11 +183,23 @@ export class AuthService implements OnApplicationBootstrap {
     };
   }
 
-  private issueAccessToken(user: AuthenticatedUser): Promise<string> {
+  /**
+   * Access token payload: identity plus the user's role and permission codes,
+   * so clients (admin UI) can adapt to the user's rights without an extra call.
+   * Guards still check roles/permissions against the database on each request:
+   * the payload is a 15-minute snapshot, never the source of truth.
+   */
+  private async issueAccessToken(user: AuthenticatedUser): Promise<string> {
+    const [roles, permissions] = await Promise.all([
+      this.rolesService.getUserRoleCodes(user.id),
+      this.rolesService.getUserPermissionCodes(user.id),
+    ]);
     return this.jwtService.signAsync({
       sub: user.id,
       email: user.email,
       mustChangePassword: user.mustChangePassword ?? false,
+      roles,
+      permissions,
     });
   }
 }

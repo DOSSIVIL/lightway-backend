@@ -34,6 +34,7 @@ import { UpdateUserStatusDto } from './dto/update-user-status.dto.js';
 import { UserResponseDto } from './dto/user-response.dto.js';
 import { UsersPageResponseDto } from './dto/users-page-response.dto.js';
 import { UsersService } from './users.service.js';
+import { ApiConflict, ApiNotFound, ApiProtected, ApiValidationError } from '../../core/common/swagger/api-errors.js';
 
 @ApiTags('users')
 @ApiBearerAuth()
@@ -91,7 +92,14 @@ export class UsersController {
 
   @Post(':id/roles')
   @RequirePermissions('user:assign_role')
-  @ApiOperation({ summary: 'Assign a role to a user' })
+  @ApiOperation({
+    summary: 'Assign a role to a user',
+    description: 'Gives the user an additional role, optionally until `expiresAt`. An ADMIN can only assign roles below its own level and within its own permissions (403). To replace a role, assign the new one then revoke the old one. Required permission: `user:assign_role`.',
+  })
+  @ApiProtected('user:assign_role')
+  @ApiValidationError()
+  @ApiNotFound('User or role')
+  @ApiConflict('The user already has this role, or expiresAt is in the past.')
   @ApiOkResponse({ type: UserResponseDto })
   assignRole(
     @Param('id', new ParseUUIDPipe()) id: string,
@@ -108,7 +116,13 @@ export class UsersController {
 
   @Delete(':id/roles/:roleId')
   @RequirePermissions('user:assign_role')
-  @ApiOperation({ summary: 'Revoke a role from a user' })
+  @ApiOperation({
+    summary: 'Revoke a role from a user',
+    description: 'Removes one role from the user. A user always keeps at least one active role. Required permission: `user:assign_role`.',
+  })
+  @ApiProtected('user:assign_role')
+  @ApiNotFound('User, or role not assigned to the user')
+  @ApiConflict('This is the last active role of the user.')
   @ApiOkResponse({ type: UserResponseDto })
   revokeRole(
     @Param('id', new ParseUUIDPipe()) id: string,
