@@ -442,6 +442,24 @@ export class RolesService implements OnApplicationBootstrap {
     return roles.map(({ code }) => code);
   }
 
+  /** Distinct permission codes granted by the user's active roles. */
+  async getUserPermissionCodes(userId: string): Promise<string[]> {
+    const grants = await this.userRoleRepository
+      .createQueryBuilder('userRole')
+      .innerJoin('userRole.role', 'role')
+      .innerJoin('role.rolePermissions', 'rolePermission')
+      .innerJoin('rolePermission.permission', 'permission')
+      .where('userRole.userId = :userId', { userId })
+      .andWhere(
+        '(userRole.expiresAt IS NULL OR userRole.expiresAt > :now)',
+        { now: new Date() },
+      )
+      .select('DISTINCT permission.code', 'code')
+      .getRawMany<{ code: string }>();
+
+    return grants.map(({ code }) => code).sort();
+  }
+
   async userHasPermissions(
     userId: string,
     requiredPermissions: string[],
