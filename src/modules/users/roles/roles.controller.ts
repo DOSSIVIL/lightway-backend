@@ -9,6 +9,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -110,6 +111,25 @@ export class RolesController {
     @Body() dto: AssignPermissionsDto,
   ) {
     return this.rolesService.assignPermissions(id, dto.permissionCodes);
+  }
+
+  @Put(':id/permissions')
+  @RequirePermissions('permission:assign')
+  @ApiOperation({
+    summary: 'Replace all permissions of a role',
+    description:
+      'Sets exactly the given permission codes on the role (checked boxes of the admin matrix), in one transaction. ' +
+      'SUPER_ADMIN cannot be modified (403) and a role keeps at least one permission. Required permission: `permission:assign`.',
+  })
+  @ApiProtected('permission:assign')
+  @ApiValidationError()
+  @ApiNotFound('Role or one of the permissions')
+  @ApiOkResponse({ type: RoleResponseDto })
+  replacePermissions(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: AssignPermissionsDto,
+  ) {
+    return this.rolesService.replacePermissions(id, dto.permissionCodes);
   }
 
   @Delete(':id/permissions/:permissionId')

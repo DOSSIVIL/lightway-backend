@@ -6,7 +6,7 @@ import {
   OnApplicationBootstrap,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { QueryFailedError, Repository } from 'typeorm';
+import { In, Not, QueryFailedError, Repository } from 'typeorm';
 import { SystemRoleCode } from '../../../shared/enums/role.enum.js';
 import { UserRole } from '../roles/entities/user-role.entity.js';
 import { CreateRoleDto } from './dto/create-role.dto.js';
@@ -311,6 +311,7 @@ export class RolesService implements OnApplicationBootstrap {
     permissionCodes: string[],
   ): Promise<RoleResponseDto> {
     const role = await this.findRoleById(roleId);
+    this.assertPermissionsEditable(role);
     const permissions = await this.permissionRepository.findBy(
       permissionCodes.map((code) => ({ code })),
     );
@@ -328,8 +329,56 @@ export class RolesService implements OnApplicationBootstrap {
     return this.toRoleResponse(await this.findRoleById(role.id));
   }
 
+  /**
+   * Replaces the whole permission set of a role in one transaction (the admin
+   * permission matrix saves the checked boxes). SUPER_ADMIN is locked, and a
+   * role keeps at least one permission (an empty system role would be
+   * re-seeded with its defaults on the next start).
+   */
+  async replacePermissions(
+    roleId: string,
+    permissionCodes: string[],
+  ): Promise<RoleResponseDto> {
+    const role = await this.findRoleById(roleId);
+    this.assertPermissionsEditable(role);
+    const codes = [...new Set(permissionCodes)];
+    if (codes.length === 0) {
+      throw new ConflictException('A role must keep at least one permission');
+    }
+    const permissions = await this.permissionRepository.findBy({
+      code: In(codes),
+    });
+    if (permissions.length !== codes.length) {
+      throw new NotFoundException('One or more permissions were not found');
+    }
+    const permissionIds = permissions.map(({ id }) => id);
+
+    await this.rolePermissionRepository.manager.transaction(async (manager) => {
+      const repository = manager.getRepository(RolePermission);
+      await repository.delete({ roleId, permissionId: Not(In(permissionIds)) });
+      await repository.upsert(
+        permissionIds.map((permissionId) => ({ roleId, permissionId })),
+        ['roleId', 'permissionId'],
+      );
+    });
+
+    return this.toRoleResponse(await this.findRoleById(roleId));
+  }
+
+  private assertPermissionsEditable(role: Role): void {
+    if (role.code === SystemRoleCode.SUPER_ADMIN) {
+      throw new ForbiddenException(
+        'SUPER_ADMIN permissions cannot be modified',
+      );
+    }
+  }
+
   async revokePermission(roleId: string, permissionId: string): Promise<void> {
     const role = await this.findRoleById(roleId);
+    this.assertPermissionsEditable(role);
+    if ((role.rolePermissions?.length ?? 0) <= 1) {
+      throw new ConflictException('A role must keep at least one permission');
+    }
     const permission = await this.permissionRepository.findOneBy({
       id: permissionId,
     });
