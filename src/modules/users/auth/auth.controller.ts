@@ -21,7 +21,13 @@ export class AuthController {
 
   @Post('login')
   @Public()
-  @ApiOperation({ summary: 'Sign in with email and password' })
+  @ApiOperation({
+    summary: 'Sign in with email and password',
+    description:
+      'The access token (JWT, 15 min) payload contains `sub`, `email`, `mustChangePassword`, ' +
+      '`roles` (role codes, e.g. `["ADMIN"]`) and `permissions` (e.g. `["user:read", "role:read"]`). ' +
+      'Clients may use roles/permissions to adapt the UI; the API re-checks them on every request.',
+  })
   @ApiOkResponse({
     schema: {
       properties: {
