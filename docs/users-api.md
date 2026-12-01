@@ -122,8 +122,28 @@ Example `POST /roles/:id/permissions`:
 | `POST` | `/auth/change-password` | Bearer token | Change password and receive a fresh JWT |
 | `POST` | `/mail/reset-password` | Public | Request a reset email (does not reveal account existence) |
 | `POST` | `/mail/reset-password/confirm` | Public | Consume a one-time reset token |
-| `POST` | `/mail/welcome` | `user:create` | Send a welcome email to an existing user |
+| `POST` | `/mail/welcome` | `user:create` | Send the account identifier, active roles, temporary password (if supplied), and login link |
 | `POST` | `/mail/notification` | `user:update` | Send an administrative notification |
+
+The admin frontend sends this welcome message automatically after creating an
+account. Its request includes the new user's ID and the temporary password the
+administrator entered. The password is sent only to that user's email address,
+is not stored in plaintext by the API, and the account requires a password
+change on first login. Email is not an ideal channel for secrets; use a unique
+temporary password and ask the user to replace it immediately.
+
+Example request body:
+
+```json
+{
+  "userId": "00000000-0000-4000-8000-000000000000",
+  "temporaryPassword": "TemporaryPass123!"
+}
+```
+
+The welcome email includes the user's email identifier, active role names,
+login link and temporary password. Keep `FRONTEND_URL` set to the URL users
+actually use to access the admin application.
 
 For Gmail delivery, enable 2-Step Verification and create a Google **App
 password**. Configure:

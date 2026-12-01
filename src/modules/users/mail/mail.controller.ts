@@ -28,7 +28,7 @@ export class MailController {
   @ApiOperation({ summary: 'Send a welcome email to an existing user' })
   @ApiOkResponse({ description: 'Welcome email sent' })
   sendWelcome(@Body() dto: SendWelcomeDto) {
-    return this.mailService.sendWelcome(dto.userId);
+    return this.mailService.sendWelcome(dto.userId, dto.temporaryPassword);
   }
 
   @Post('reset-password')
