@@ -69,7 +69,7 @@ All user routes require a bearer token and the listed permission.
 | `PATCH` | `/users/:id/status` | `user:update` | Set status to `ACTIVE` or `SUSPENDED` |
 | `POST` | `/users/:id/roles` | `user:assign_role` | Assign a role, optionally with expiry |
 | `DELETE` | `/users/:id/roles/:roleId` | `user:assign_role` | Revoke a role |
-| `DELETE` | `/users/:id` | `user:delete` | Soft-delete a user; returns `204` |
+| `DELETE` | `/users/:id` | `user:delete` | Permanently delete the user and its role assignments; returns `204` |
 
 Example `POST /users`:
 

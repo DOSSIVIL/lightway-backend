@@ -125,8 +125,7 @@ export class UsersRepository implements UsersRepositoryPort {
   }
 
   async delete(id: string): Promise<boolean> {
-    await this.repository.update(id, { status: UserStatus.DELETED });
-    const result = await this.repository.softDelete(id);
+    const result = await this.repository.delete(id);
     return result.affected === 1;
   }
 
