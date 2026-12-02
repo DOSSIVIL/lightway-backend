@@ -110,4 +110,14 @@ describe('UsersService', () => {
     ).rejects.toMatchObject({ status: 409 });
     expect(repository.create).not.toHaveBeenCalled();
   });
+
+  it('physically deletes a user instead of retaining it for email uniqueness', async () => {
+    const user = Object.assign(new User(), { id: 'user-id' });
+    repository.findById.mockResolvedValue(user);
+    repository.delete.mockResolvedValue(true);
+
+    await usersService.remove(user.id);
+
+    expect(repository.delete).toHaveBeenCalledWith(user.id);
+  });
 });
