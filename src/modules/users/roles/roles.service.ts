@@ -6,7 +6,7 @@ import {
   OnApplicationBootstrap,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { QueryFailedError, Repository } from 'typeorm';
+import { In, Not, QueryFailedError, Repository } from 'typeorm';
 import { SystemRoleCode } from '../../../shared/enums/role.enum.js';
 import { UserRole } from '../roles/entities/user-role.entity.js';
 import { CreateRoleDto } from './dto/create-role.dto.js';
@@ -256,18 +256,55 @@ export class RolesService implements OnApplicationBootstrap {
     return role;
   }
 
-  async createRole(dto: CreateRoleDto): Promise<RoleResponseDto> {
+  /**
+   * Crée un rôle personnalisé avec son poids et ses permissions (une seule
+   * transaction : jamais de rôle sans droit). Hors SUPER_ADMIN : créateur
+   * ADMIN, poids < 80, et seulement des permissions qu'il possède lui-même.
+   */
+  async createRole(dto: CreateRoleDto, actorId: string): Promise<RoleResponseDto> {
+    const codes = [...new Set(dto.permissionCodes)];
+    if (codes.length === 0) {
+      throw new ConflictException('A role must have at least one permission');
+    }
+    const permissions = await this.permissionRepository.findBy({
+      code: In(codes),
+    });
+    if (permissions.length !== codes.length) {
+      throw new NotFoundException('One or more permissions were not found');
+    }
+
+    const actorRoleCodes = await this.getUserRoleCodes(actorId);
+    if (!actorRoleCodes.includes(SystemRoleCode.SUPER_ADMIN)) {
+      if (!actorRoleCodes.includes(SystemRoleCode.ADMIN) || dto.level >= 80) {
+        throw new ForbiddenException(
+          'You cannot create a role at or above your access level',
+        );
+      }
+      if (!(await this.userHasPermissions(actorId, codes))) {
+        throw new ForbiddenException(
+          'You cannot create a role with permissions you do not have',
+        );
+      }
+    }
+
     try {
-      const role = await this.roleRepository.save(
-        this.roleRepository.create({
-          code: dto.code,
-          label: dto.label,
-          description: dto.description,
-          level: dto.level,
-          isSystem: false,
-        }),
-      );
-      return this.toRoleResponse(role);
+      const roleId = await this.roleRepository.manager.transaction(async (manager) => {
+        const roles = manager.getRepository(Role);
+        const role = await roles.save(
+          roles.create({
+            code: dto.code,
+            label: dto.label,
+            description: dto.description,
+            level: dto.level,
+            isSystem: false,
+          }),
+        );
+        await manager.getRepository(RolePermission).insert(
+          permissions.map(({ id }) => ({ roleId: role.id, permissionId: id })),
+        );
+        return role.id;
+      });
+      return this.toRoleResponse(await this.findRoleById(roleId));
     } catch (error) {
       if (this.isUniqueViolation(error)) {
         throw new ConflictException(`Role ${dto.code} already exists`);
@@ -311,6 +348,7 @@ export class RolesService implements OnApplicationBootstrap {
     permissionCodes: string[],
   ): Promise<RoleResponseDto> {
     const role = await this.findRoleById(roleId);
+    this.assertPermissionsEditable(role);
     const permissions = await this.permissionRepository.findBy(
       permissionCodes.map((code) => ({ code })),
     );
@@ -328,8 +366,56 @@ export class RolesService implements OnApplicationBootstrap {
     return this.toRoleResponse(await this.findRoleById(role.id));
   }
 
+  /**
+   * Replaces the whole permission set of a role in one transaction (the admin
+   * permission matrix saves the checked boxes). SUPER_ADMIN is locked, and a
+   * role keeps at least one permission (an empty system role would be
+   * re-seeded with its defaults on the next start).
+   */
+  async replacePermissions(
+    roleId: string,
+    permissionCodes: string[],
+  ): Promise<RoleResponseDto> {
+    const role = await this.findRoleById(roleId);
+    this.assertPermissionsEditable(role);
+    const codes = [...new Set(permissionCodes)];
+    if (codes.length === 0) {
+      throw new ConflictException('A role must keep at least one permission');
+    }
+    const permissions = await this.permissionRepository.findBy({
+      code: In(codes),
+    });
+    if (permissions.length !== codes.length) {
+      throw new NotFoundException('One or more permissions were not found');
+    }
+    const permissionIds = permissions.map(({ id }) => id);
+
+    await this.rolePermissionRepository.manager.transaction(async (manager) => {
+      const repository = manager.getRepository(RolePermission);
+      await repository.delete({ roleId, permissionId: Not(In(permissionIds)) });
+      await repository.upsert(
+        permissionIds.map((permissionId) => ({ roleId, permissionId })),
+        ['roleId', 'permissionId'],
+      );
+    });
+
+    return this.toRoleResponse(await this.findRoleById(roleId));
+  }
+
+  private assertPermissionsEditable(role: Role): void {
+    if (role.code === SystemRoleCode.SUPER_ADMIN) {
+      throw new ForbiddenException(
+        'SUPER_ADMIN permissions cannot be modified',
+      );
+    }
+  }
+
   async revokePermission(roleId: string, permissionId: string): Promise<void> {
     const role = await this.findRoleById(roleId);
+    this.assertPermissionsEditable(role);
+    if ((role.rolePermissions?.length ?? 0) <= 1) {
+      throw new ConflictException('A role must keep at least one permission');
+    }
     const permission = await this.permissionRepository.findOneBy({
       id: permissionId,
     });
@@ -356,6 +442,7 @@ export class RolesService implements OnApplicationBootstrap {
       throw new ConflictException('Role expiry must be in the future');
     }
     const role = await this.findRoleByCode(roleCode);
+    await this.assertTargetNotAdministrator(userId);
     await this.assertCanAssignRole(actorId, role);
 
     const existing = await this.userRoleRepository.findOneBy({
@@ -389,6 +476,7 @@ export class RolesService implements OnApplicationBootstrap {
     roleId: string,
   ): Promise<void> {
     const role = await this.findRoleById(roleId);
+    await this.assertTargetNotAdministrator(userId);
     const actorRoles = await this.getUserRoleCodes(actorId);
     if (!actorRoles.includes(SystemRoleCode.SUPER_ADMIN)) {
       if (!actorRoles.includes(SystemRoleCode.ADMIN) || role.level >= 80) {
@@ -442,6 +530,24 @@ export class RolesService implements OnApplicationBootstrap {
     return roles.map(({ code }) => code);
   }
 
+  /** Distinct permission codes granted by the user's active roles. */
+  async getUserPermissionCodes(userId: string): Promise<string[]> {
+    const grants = await this.userRoleRepository
+      .createQueryBuilder('userRole')
+      .innerJoin('userRole.role', 'role')
+      .innerJoin('role.rolePermissions', 'rolePermission')
+      .innerJoin('rolePermission.permission', 'permission')
+      .where('userRole.userId = :userId', { userId })
+      .andWhere(
+        '(userRole.expiresAt IS NULL OR userRole.expiresAt > :now)',
+        { now: new Date() },
+      )
+      .select('DISTINCT permission.code', 'code')
+      .getRawMany<{ code: string }>();
+
+    return grants.map(({ code }) => code).sort();
+  }
+
   async userHasPermissions(
     userId: string,
     requiredPermissions: string[],
@@ -467,6 +573,19 @@ export class RolesService implements OnApplicationBootstrap {
 
     return new Set(grants.map(({ code }) => code)).size ===
       new Set(requiredPermissions).size;
+  }
+
+  /** Les rôles d'un administrateur (ADMIN ou SUPER_ADMIN) ne se modifient pas. */
+  async assertTargetNotAdministrator(userId: string): Promise<void> {
+    const codes = await this.getUserRoleCodes(userId);
+    if (
+      codes.includes(SystemRoleCode.SUPER_ADMIN) ||
+      codes.includes(SystemRoleCode.ADMIN)
+    ) {
+      throw new ForbiddenException(
+        'The roles of an administrator account cannot be changed',
+      );
+    }
   }
 
   async assertCanAssignRole(actorId: string, targetRole: Role): Promise<void> {

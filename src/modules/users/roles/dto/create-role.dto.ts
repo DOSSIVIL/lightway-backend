@@ -1,5 +1,15 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsInt, IsString, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
+import {
+  ArrayNotEmpty,
+  IsArray,
+  IsInt,
+  IsString,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+  MinLength,
+} from 'class-validator';
 
 export class CreateRoleDto {
   @ApiProperty({ example: 'ROAD_MAINTENANCE' })
@@ -18,9 +28,17 @@ export class CreateRoleDto {
   @MaxLength(1000)
   description!: string;
 
-  @ApiProperty({ minimum: 1, maximum: 99, example: 20 })
+  /** Poids dans la hiérarchie : 10 (le plus bas) à 100. */
+  @ApiProperty({ minimum: 10, maximum: 100, example: 20 })
   @IsInt()
-  @Min(1)
-  @Max(99)
+  @Min(10)
+  @Max(100)
   level!: number;
+
+  @ApiProperty({ example: ['report:read', 'danger_point:read'], type: [String] })
+  @IsArray()
+  @ArrayNotEmpty()
+  @IsString({ each: true })
+  @MaxLength(100, { each: true })
+  permissionCodes!: string[];
 }

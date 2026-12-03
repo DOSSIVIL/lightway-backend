@@ -11,6 +11,7 @@ import { PasswordChangeGuard } from '../../../core/common/guards/password-change
 import { PermissionsGuard } from '../../../core/common/guards/permissions.guard.js';
 import { PermissionResponseDto } from './dto/permission-response.dto.js';
 import { RolesService } from './roles.service.js';
+import { ApiProtected } from '../../../core/common/swagger/api-errors.js';
 
 @ApiTags('permissions')
 @ApiBearerAuth()
@@ -21,7 +22,11 @@ export class PermissionsController {
 
   @Get()
   @RequirePermissions('permission:read')
-  @ApiOperation({ summary: 'List available permissions' })
+  @ApiOperation({
+    summary: 'List available permissions',
+    description: 'Returns the permission catalogue (`resource:action` codes). Required permission: `permission:read`.',
+  })
+  @ApiProtected('permission:read')
   @ApiOkResponse({ type: PermissionResponseDto, isArray: true })
   findAll() {
     return this.rolesService.findAllPermissions();
