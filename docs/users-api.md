@@ -37,7 +37,11 @@ in `user_roles` and `role_permissions`. System roles are seeded at startup.
 The initial role-permission mappings follow the specification; custom changes
 are preserved once a role has permission assignments. `ADMIN` cannot assign
 roles at or above its own level; only `SUPER_ADMIN` can manage roles at level 80
-or higher.
+or higher. Administrators can create roles below level 80 using only permissions
+they already hold, and assign eligible roles to non-administrator accounts.
+They cannot edit the role-permission matrix or change the roles of `ADMIN` or
+`SUPER_ADMIN` accounts. The startup seed adds the required management grants to
+existing `ADMIN` assignments without removing any existing grants.
 
 The roles of an administrator account (`ADMIN` or `SUPER_ADMIN`) can never be
 changed through `POST /users/:id/roles` or `DELETE /users/:id/roles/:roleId`

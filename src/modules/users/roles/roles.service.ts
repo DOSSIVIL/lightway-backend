@@ -113,7 +113,7 @@ const ROLE_DEFAULT_PERMISSIONS: Record<SystemRoleCode, readonly string[]> = {
       code !== 'user:delete' &&
       !code.startsWith('role:') &&
       !code.startsWith('permission:'),
-  ),
+  ).concat('role:create', 'role:read', 'permission:read'),
   [SystemRoleCode.AUTHORITY]: [
     ...AUTH_PERMISSIONS,
     'danger_point:create',
@@ -222,6 +222,28 @@ export class RolesService implements OnApplicationBootstrap {
           ['roleId', 'permissionId'],
         );
       }
+    }
+
+    const adminRole = rolesByCode.get(SystemRoleCode.ADMIN);
+    if (!adminRole) {
+      throw new Error('System role ADMIN could not be seeded');
+    }
+    const adminManagementPermissions = [
+      'role:create',
+      'role:read',
+      'permission:read',
+      'user:read',
+      'user:assign_role',
+    ];
+    for (const code of adminManagementPermissions) {
+      const permission = permissionsByCode.get(code);
+      if (!permission) {
+        throw new Error(`Permission ${code} could not be seeded`);
+      }
+      await this.rolePermissionRepository.upsert(
+        { roleId: adminRole.id, permissionId: permission.id },
+        ['roleId', 'permissionId'],
+      );
     }
   }
 
