@@ -7,12 +7,14 @@ import {
 } from '@nestjs/common';
 import { QueryFailedError } from 'typeorm';
 import * as bcrypt from 'bcrypt';
+import ExcelJS from 'exceljs';
 import { CreateUserDto } from './dto/create-user.dto.js';
 import { ListUsersQueryDto } from './dto/list-users-query.dto.js';
 import { UpdateUserDto } from './dto/update-user.dto.js';
 import { UserResponseDto } from './dto/user-response.dto.js';
 import { User } from './entities/user.entity.js';
 import { UserStatus } from '../../shared/enums/user-status.enum.js';
+import { RegistrationPeriod } from '../../shared/enums/registration-period.enum.js';
 import { RolesService } from './roles/roles.service.js';
 import type { AuthenticatedUser } from './auth/interfaces/authenticated-user.interface.js';
 import {
@@ -42,6 +44,97 @@ export class UsersService {
         totalPages: Math.ceil(total / query.limit),
       },
     };
+  }
+
+  async getRegistrationStats(period: RegistrationPeriod) {
+    return {
+      period,
+      data: await this.usersRepository.findRegistrationStats(period),
+    };
+  }
+
+  async exportRegistrationWorkbook(
+    period: RegistrationPeriod,
+  ): Promise<Buffer> {
+    const [users, registrationStats] = await Promise.all([
+      this.usersRepository.findRegistrationUsers(period),
+      this.usersRepository.findRegistrationStats(period),
+    ]);
+
+    const workbook = new ExcelJS.Workbook();
+    workbook.creator = 'LightWay Cameroon';
+    workbook.created = new Date();
+    workbook.title = 'Export des créations de comptes';
+
+    const evolutionSheet = workbook.addWorksheet('Évolution');
+    evolutionSheet.columns = [
+      { header: 'Date de période', key: 'period', width: 20 },
+      { header: 'Comptes créés', key: 'count', width: 18 },
+    ];
+    evolutionSheet.addRows(
+      registrationStats.map(({ period: date, count }) => ({
+        period: new Date(`${date}T00:00:00Z`),
+        count,
+      })),
+    );
+    evolutionSheet.getColumn('period').numFmt = 'dd/mm/yyyy';
+    evolutionSheet.views = [{ state: 'frozen', ySplit: 1 }];
+    evolutionSheet.autoFilter = 'A1:B1';
+    this.styleExportHeader(evolutionSheet);
+
+    const userSheet = workbook.addWorksheet('Utilisateurs');
+    userSheet.columns = [
+      { header: 'Identifiant', key: 'id', width: 38 },
+      { header: 'Nom', key: 'name', width: 28 },
+      { header: 'Adresse e-mail', key: 'email', width: 34 },
+      { header: 'Rôles', key: 'roles', width: 42 },
+      { header: 'Statut', key: 'status', width: 18 },
+      { header: 'Créé le', key: 'createdAt', width: 22 },
+      { header: 'Mis à jour le', key: 'updatedAt', width: 22 },
+      { header: 'Première connexion', key: 'firstLoginAt', width: 22 },
+      { header: 'Dernière connexion', key: 'lastLoginAt', width: 22 },
+      { header: 'Nombre de connexions', key: 'loginCount', width: 22 },
+      {
+        header: 'Changement du mot de passe requis',
+        key: 'mustChangePassword',
+        width: 34,
+      },
+    ];
+    userSheet.addRows(
+      users.map((user) => ({
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        roles:
+          user.userRoles
+            ?.map(({ role, expiresAt }) =>
+              expiresAt
+                ? `${role.label} (expire le ${new Intl.DateTimeFormat('fr-FR').format(expiresAt)})`
+                : role.label,
+            )
+            .join(', ') || 'Aucun rôle',
+        status: user.status,
+        createdAt: user.createdAt,
+        updatedAt: user.updatedAt,
+        firstLoginAt: user.firstLoginAt,
+        lastLoginAt: user.lastLoginAt,
+        loginCount: user.loginCount,
+        mustChangePassword: user.mustChangePassword ? 'Oui' : 'Non',
+      })),
+    );
+    for (const column of [
+      'createdAt',
+      'updatedAt',
+      'firstLoginAt',
+      'lastLoginAt',
+    ]) {
+      userSheet.getColumn(column).numFmt = 'dd/mm/yyyy hh:mm';
+    }
+    userSheet.views = [{ state: 'frozen', ySplit: 1 }];
+    userSheet.autoFilter = 'A1:K1';
+    this.styleExportHeader(userSheet);
+
+    return Buffer.from(await workbook.xlsx.writeBuffer());
   }
 
   async findOne(id: string): Promise<UserResponseDto> {
@@ -194,36 +287,6 @@ export class UsersService {
     return user;
   }
 
-  async findByEmail(email: string): Promise<User | null> {
-    return this.usersRepository.findByEmail(this.normalizeEmail(email));
-  }
-
-  async savePasswordResetToken(
-    id: string,
-    tokenHash: string,
-    expiresAt: Date,
-  ): Promise<void> {
-    await this.usersRepository.setPasswordResetToken(id, tokenHash, expiresAt);
-  }
-
-  async clearPasswordResetToken(id: string, tokenHash: string): Promise<void> {
-    await this.usersRepository.clearPasswordResetToken(id, tokenHash);
-  }
-
-  async resetPassword(tokenHash: string, password: string): Promise<void> {
-    const passwordHash = await this.hashPassword(password);
-    const consumed = await this.usersRepository.consumePasswordResetToken(
-      tokenHash,
-      passwordHash,
-      new Date(),
-    );
-    if (!consumed) {
-      throw new BadRequestException(
-        'The password reset link is invalid or expired',
-      );
-    }
-  }
-
   private normalizeEmail(email: string): string {
     return email.trim().toLowerCase();
   }
@@ -267,5 +330,15 @@ export class UsersService {
       'code' in error.driverError &&
       error.driverError.code === '23505'
     );
+  }
+
+  private styleExportHeader(sheet: ExcelJS.Worksheet): void {
+    const header = sheet.getRow(1);
+    header.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    header.fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: 'FF1F4E9C' },
+    };
   }
 }
