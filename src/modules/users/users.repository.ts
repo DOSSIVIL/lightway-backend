@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, MoreThan, Repository } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
+import { RegistrationPeriod } from '../../shared/enums/registration-period.enum.js';
 import { UserStatus } from '../../shared/enums/user-status.enum.js';
 import { User } from './entities/user.entity.js';
 import { Role } from './roles/entities/role.entity.js';
@@ -15,24 +16,43 @@ export interface UserListFilters {
   connected?: boolean;
 }
 
+export interface RegistrationStatsPoint {
+  period: string;
+  count: number;
+}
+
+const REGISTRATION_BUCKETS: Record<
+  RegistrationPeriod,
+  { lookback: string; step: string; unit: RegistrationPeriod }
+> = {
+  [RegistrationPeriod.DAY]: {
+    lookback: '13 days',
+    step: '1 day',
+    unit: RegistrationPeriod.DAY,
+  },
+  [RegistrationPeriod.WEEK]: {
+    lookback: '11 weeks',
+    step: '1 week',
+    unit: RegistrationPeriod.WEEK,
+  },
+  [RegistrationPeriod.MONTH]: {
+    lookback: '11 months',
+    step: '1 month',
+    unit: RegistrationPeriod.MONTH,
+  },
+};
+
 export interface UsersRepositoryPort {
   findPage(filters: UserListFilters): Promise<{ users: User[]; total: number }>;
+  findRegistrationStats(
+    period: RegistrationPeriod,
+  ): Promise<RegistrationStatsPoint[]>;
+  findRegistrationUsers(period: RegistrationPeriod): Promise<User[]>;
   findById(id: string): Promise<User | null>;
   findByEmail(email: string): Promise<User | null>;
   create(user: Partial<User>, role: Role, assignedBy: string): Promise<User>;
   update(id: string, changes: Partial<User>): Promise<User | null>;
   delete(id: string): Promise<boolean>;
-  setPasswordResetToken(
-    id: string,
-    tokenHash: string,
-    expiresAt: Date,
-  ): Promise<void>;
-  clearPasswordResetToken(id: string, tokenHash: string): Promise<void>;
-  consumePasswordResetToken(
-    tokenHash: string,
-    passwordHash: string,
-    now: Date,
-  ): Promise<boolean>;
 }
 
 @Injectable()
@@ -85,6 +105,50 @@ export class UsersRepository implements UsersRepositoryPort {
     return { users, total };
   }
 
+  findRegistrationStats(
+    period: RegistrationPeriod,
+  ): Promise<RegistrationStatsPoint[]> {
+    const bucket = REGISTRATION_BUCKETS[period];
+    return this.dataSource.query<RegistrationStatsPoint[]>(`
+      WITH periods AS (
+        SELECT generate_series(
+          date_trunc('${bucket.unit}', CURRENT_TIMESTAMP) - INTERVAL '${bucket.lookback}',
+          date_trunc('${bucket.unit}', CURRENT_TIMESTAMP),
+          INTERVAL '${bucket.step}'
+        ) AS bucket
+      ),
+      registrations AS (
+        SELECT
+          date_trunc('${bucket.unit}', account."createdAt") AS bucket,
+          COUNT(*)::integer AS count
+        FROM users AS account
+        WHERE account."createdAt" >= (SELECT MIN(bucket) FROM periods)
+          AND account."createdAt" <= CURRENT_TIMESTAMP
+        GROUP BY bucket
+      )
+      SELECT
+        to_char(periods.bucket, 'YYYY-MM-DD') AS period,
+        COALESCE(registrations.count, 0)::integer AS count
+      FROM periods
+      LEFT JOIN registrations ON registrations.bucket = periods.bucket
+      ORDER BY periods.bucket
+    `);
+  }
+
+  findRegistrationUsers(period: RegistrationPeriod): Promise<User[]> {
+    const bucket = REGISTRATION_BUCKETS[period];
+    return this.repository
+      .createQueryBuilder('account')
+      .leftJoinAndSelect('account.userRoles', 'userRole')
+      .leftJoinAndSelect('userRole.role', 'role')
+      .where(
+        `account.createdAt >= date_trunc('${bucket.unit}', CURRENT_TIMESTAMP) - INTERVAL '${bucket.lookback}'`,
+      )
+      .andWhere('account.createdAt <= CURRENT_TIMESTAMP')
+      .orderBy('account.createdAt', 'DESC')
+      .getMany();
+  }
+
   findById(id: string): Promise<User | null> {
     return this.repository.findOne({
       where: { id },
@@ -129,42 +193,4 @@ export class UsersRepository implements UsersRepositoryPort {
     return result.affected === 1;
   }
 
-  async setPasswordResetToken(
-    id: string,
-    tokenHash: string,
-    expiresAt: Date,
-  ): Promise<void> {
-    await this.repository.update(id, {
-      resetPasswordTokenHash: tokenHash,
-      resetPasswordExpiresAt: expiresAt,
-    });
-  }
-
-  async clearPasswordResetToken(id: string, tokenHash: string): Promise<void> {
-    await this.repository.update(
-      { id, resetPasswordTokenHash: tokenHash },
-      { resetPasswordTokenHash: null, resetPasswordExpiresAt: null },
-    );
-  }
-
-  async consumePasswordResetToken(
-    tokenHash: string,
-    passwordHash: string,
-    now: Date,
-  ): Promise<boolean> {
-    const result = await this.repository.update(
-      {
-        resetPasswordTokenHash: tokenHash,
-        resetPasswordExpiresAt: MoreThan(now),
-      },
-      {
-        passwordHash,
-        mustChangePassword: false,
-        resetPasswordTokenHash: null,
-        resetPasswordExpiresAt: null,
-      },
-    );
-
-    return result.affected === 1;
-  }
 }

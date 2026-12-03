@@ -9,10 +9,12 @@ import { GatewayProxyService } from './gateway-proxy.service.js';
 describe('GatewayProxyService', () => {
   let app: INestApplication;
   let upstream: Server;
+  let authenticationUpstream: Server;
   let originalUsersServiceUrl: string | undefined;
+  let originalAuthenticationServiceUrl: string | undefined;
 
   beforeEach(async () => {
-    upstream = createServer(async (incoming, outgoing) => {
+    const createEchoServer = () => createServer(async (incoming, outgoing) => {
       const body: Buffer[] = [];
       for await (const chunk of incoming) {
         body.push(Buffer.from(chunk));
@@ -28,13 +30,23 @@ describe('GatewayProxyService', () => {
         }),
       );
     });
+    upstream = createEchoServer();
     await new Promise<void>((resolve) => {
       upstream.listen(0, '127.0.0.1', resolve);
+    });
+    authenticationUpstream = createEchoServer();
+    await new Promise<void>((resolve) => {
+      authenticationUpstream.listen(0, '127.0.0.1', resolve);
     });
 
     originalUsersServiceUrl = process.env.USERS_SERVICE_URL;
     const address = upstream.address() as AddressInfo;
     process.env.USERS_SERVICE_URL = `http://127.0.0.1:${address.port}`;
+    originalAuthenticationServiceUrl = process.env.AUTH_SERVICE_URL;
+    const authenticationAddress =
+      authenticationUpstream.address() as AddressInfo;
+    process.env.AUTH_SERVICE_URL =
+      `http://127.0.0.1:${authenticationAddress.port}/api`;
 
     const moduleRef = await Test.createTestingModule({
       imports: [ApiGatewayModule],
@@ -50,25 +62,56 @@ describe('GatewayProxyService', () => {
     await new Promise<void>((resolve, reject) => {
       upstream.close((error) => (error ? reject(error) : resolve()));
     });
+    await new Promise<void>((resolve, reject) => {
+      authenticationUpstream.close((error) =>
+        error ? reject(error) : resolve(),
+      );
+    });
 
     if (originalUsersServiceUrl === undefined) {
       delete process.env.USERS_SERVICE_URL;
     } else {
       process.env.USERS_SERVICE_URL = originalUsersServiceUrl;
     }
+    if (originalAuthenticationServiceUrl === undefined) {
+      delete process.env.AUTH_SERVICE_URL;
+    } else {
+      process.env.AUTH_SERVICE_URL = originalAuthenticationServiceUrl;
+    }
   });
 
-  it('forwards the path, query, method, body, and authorization header', async () => {
+  it('forwards user API routes to the users service', async () => {
     await request(app.getHttpServer())
-      .post('/auth/register?source=mobile')
+      .post('/users?source=mobile')
       .set('authorization', 'Bearer test-token')
       .send({ name: 'Test User' })
       .expect(200)
       .expect({
         method: 'POST',
-        url: '/auth/register?source=mobile',
+        url: '/users?source=mobile',
         authorization: 'Bearer test-token',
         body: JSON.stringify({ name: 'Test User' }),
+      });
+  });
+
+  it('forwards auth and OAuth routes to Spring with its context path', async () => {
+    await request(app.getHttpServer())
+      .post('/auth/login')
+      .send({ email: 'admin@example.com' })
+      .expect(200)
+      .expect({
+        method: 'POST',
+        url: '/api/auth/login',
+        body: JSON.stringify({ email: 'admin@example.com' }),
+      });
+
+    await request(app.getHttpServer())
+      .get('/oauth2/authorization/google')
+      .expect(200)
+      .expect({
+        method: 'GET',
+        url: '/api/oauth2/authorization/google',
+        body: '',
       });
   });
 

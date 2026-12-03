@@ -16,7 +16,6 @@ import { User } from './entities/user.entity.js';
 import { MailController } from './mail/mail.controller.js';
 import { MailService } from './mail/mail.service.js';
 import { NotificationMail } from './mail/mails/notification.mail.js';
-import { PasswordResetMail } from './mail/mails/password-reset.mail.js';
 import { WelcomeMail } from './mail/mails/welcome.mail.js';
 import { UsersRepository } from './users.repository.js';
 import { UsersController } from './users.controller.js';
@@ -77,7 +76,6 @@ import { UsersService } from './users.service.js';
     UsersRepository,
     MailService,
     WelcomeMail,
-    PasswordResetMail,
     NotificationMail,
   ],
   exports: [UsersService, UsersRepository],

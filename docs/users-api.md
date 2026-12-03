@@ -66,6 +66,8 @@ All user routes require a bearer token and the listed permission.
 | Method | Path | Permission | Purpose |
 | ------ | ---- | ---------- | ------- |
 | `GET` | `/users?page=1&limit=10&search=amina&role=DRIVER&status=ACTIVE&connected=true` | `user:read` | Paginated list and optional filters |
+| `GET` | `/users/analytics/registrations?period=month` | `user:read` | Count account creations by day, week, or month |
+| `GET` | `/users/analytics/registrations/export?period=month` | `user:read`, `stats:export` | Download registration counts and matching user details as an Excel workbook |
 | `GET` | `/users/:id` | `user:read` | Read a user |
 | `GET` | `/users/:id/connection-status` | `user:read` | Read login and first-connection state |
 | `POST` | `/users` | `user:create` | Create a user and assign its initial role |
@@ -95,6 +97,28 @@ change it at next login.
 
 The list response contains `data` and `meta` (`page`, `limit`, `total`,
 `totalPages`). `connected` accepts the literal query values `true` and `false`.
+
+The registration analytics endpoint accepts `period=day`, `week`, or `month`
+(default `month`) and returns the last 14 days, 12 weeks, or 12 months,
+including empty buckets. Counts are based on users that still exist in the
+database; deleted users are not retained for historical analytics.
+
+The Excel export uses the same period selection and includes an `Évolution`
+sheet with the count for each bucket and a `Utilisateurs` sheet with matching
+accounts, role assignments, status, timestamps, login counts, and password
+change requirement. Password hashes, reset tokens, and authentication tokens
+are never included. The response is an `.xlsx` attachment and requires both
+`user:read` and `stats:export`.
+
+```json
+{
+  "period": "month",
+  "data": [
+    { "period": "2026-11-01", "count": 12 },
+    { "period": "2026-12-01", "count": 8 }
+  ]
+}
+```
 
 ## Roles and permissions
 
@@ -136,12 +160,25 @@ Example `POST /roles/:id/permissions`:
 
 | Method | Path | Access | Purpose |
 | ------ | ---- | ------ | ------- |
-| `POST` | `/auth/login` | Public | Sign in and receive a 15-minute JWT |
-| `POST` | `/auth/change-password` | Bearer token | Change password and receive a fresh JWT |
-| `POST` | `/mail/reset-password` | Public | Request a reset email (does not reveal account existence) |
-| `POST` | `/mail/reset-password/confirm` | Public | Consume a one-time reset token |
+| `GET` | `/profile/me` | Bearer token | Get the authenticated user's profile and active roles |
 | `POST` | `/mail/welcome` | `user:create` | Send the account identifier, active roles, temporary password (if supplied), and login link |
 | `POST` | `/mail/notification` | `user:update` | Send an administrative notification |
+
+Authentication endpoints are routed by the gateway to the Spring service:
+
+| Method | Path | Access | Purpose |
+| ------ | ---- | ------ | ------- |
+| `POST` | `/auth/login` | Public | Verify credentials and receive a 15-minute JWT |
+| `POST` | `/auth/change-password` | Bearer token | Change password and receive a replacement JWT |
+| `GET` | `/oauth2/authorization/google` | Public browser redirect | Start Google OAuth |
+| `POST` | `/auth/google/exchange` | Public, one-time code | Exchange Google sign-in code for a JWT |
+| `POST` | `/auth/password-reset` | Public | Request a password reset email |
+| `POST` | `/auth/password-reset/confirm` | Public, one-time token | Set a new password |
+
+Spring and Nest share the same PostgreSQL user records and `JWT_SECRET`. Spring
+issues the JWT; Nest only validates it and applies its existing role/permission
+checks. Google OAuth accepts verified addresses already attached to active
+LightWay accounts.
 
 The admin frontend sends this welcome message automatically after creating an
 account. Its request includes the new user's ID and the temporary password the

@@ -6,13 +6,14 @@ import type { IncomingHttpHeaders, OutgoingHttpHeaders } from 'node:http';
 
 const USER_SERVICE_ROUTES = new Set([
   'users',
-  'auth',
   'profile',
   'roles',
   'permissions',
   'partners',
   'mail',
 ]);
+
+const AUTH_SERVICE_ROUTES = new Set(['auth', 'oauth2']);
 
 const HOP_BY_HOP_HEADERS = new Set([
   'connection',
@@ -30,6 +31,7 @@ const HOP_BY_HOP_HEADERS = new Set([
 export class GatewayProxyService {
   private readonly logger = new Logger(GatewayProxyService.name);
   private readonly usersServiceUrl: URL;
+  private readonly authenticationServiceUrl: URL;
 
   constructor() {
     this.usersServiceUrl = new URL(
@@ -42,6 +44,16 @@ export class GatewayProxyService {
     ) {
       throw new Error('USERS_SERVICE_URL must use HTTP or HTTPS');
     }
+
+    this.authenticationServiceUrl = new URL(
+      process.env.AUTH_SERVICE_URL ?? 'http://localhost:8081/api',
+    );
+    if (
+      this.authenticationServiceUrl.protocol !== 'http:' &&
+      this.authenticationServiceUrl.protocol !== 'https:'
+    ) {
+      throw new Error('AUTH_SERVICE_URL must use HTTP or HTTPS');
+    }
   }
 
   handle = (
@@ -52,14 +64,25 @@ export class GatewayProxyService {
     const requestUrl = new URL(incoming.url ?? '/', 'http://gateway.local');
     const serviceName = requestUrl.pathname.split('/')[1];
 
-    if (!serviceName || !USER_SERVICE_ROUTES.has(serviceName)) {
+    if (!serviceName) {
       next();
       return;
     }
 
+    const serviceUrl = AUTH_SERVICE_ROUTES.has(serviceName)
+      ? this.authenticationServiceUrl
+      : USER_SERVICE_ROUTES.has(serviceName)
+        ? this.usersServiceUrl
+        : null;
+    if (!serviceUrl) {
+      next();
+      return;
+    }
+
+    const servicePrefix = serviceUrl.pathname.replace(/\/+$/, '');
     const targetUrl = new URL(
-      `${requestUrl.pathname}${requestUrl.search}`,
-      this.usersServiceUrl,
+      `${servicePrefix}${requestUrl.pathname}${requestUrl.search}`,
+      serviceUrl.origin,
     );
     const transport = targetUrl.protocol === 'https:' ? https : http;
     const upstreamRequest = transport.request(targetUrl, {

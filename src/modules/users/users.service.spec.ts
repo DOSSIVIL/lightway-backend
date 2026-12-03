@@ -1,7 +1,9 @@
+import ExcelJS from 'exceljs';
 import { CreateUserDto } from './dto/create-user.dto.js';
 import { User } from './entities/user.entity.js';
 import { Role } from './roles/entities/role.entity.js';
 import { RolesService } from './roles/roles.service.js';
+import { RegistrationPeriod } from '../../shared/enums/registration-period.enum.js';
 import type { UsersRepositoryPort } from './users.repository.js';
 import { UsersService } from './users.service.js';
 
@@ -9,20 +11,17 @@ describe('UsersService', () => {
   let usersService: UsersService;
   const repository = {
     findPage: vi.fn<UsersRepositoryPort['findPage']>(),
+    findRegistrationStats: vi.fn<
+      UsersRepositoryPort['findRegistrationStats']
+    >(),
+    findRegistrationUsers: vi.fn<
+      UsersRepositoryPort['findRegistrationUsers']
+    >(),
     findById: vi.fn<UsersRepositoryPort['findById']>(),
     findByEmail: vi.fn<UsersRepositoryPort['findByEmail']>(),
     create: vi.fn<UsersRepositoryPort['create']>(),
     update: vi.fn<UsersRepositoryPort['update']>(),
     delete: vi.fn<UsersRepositoryPort['delete']>(),
-    setPasswordResetToken: vi.fn<
-      UsersRepositoryPort['setPasswordResetToken']
-    >(),
-    clearPasswordResetToken: vi.fn<
-      UsersRepositoryPort['clearPasswordResetToken']
-    >(),
-    consumePasswordResetToken: vi.fn<
-      UsersRepositoryPort['consumePasswordResetToken']
-    >(),
   };
   const role = Object.assign(new Role(), {
     id: 'role-id',
@@ -47,6 +46,69 @@ describe('UsersService', () => {
     rolesService.findRoleByCode.mockResolvedValue(role);
     rolesService.assertCanAssignRole.mockResolvedValue(undefined);
     usersService = new UsersService(repository, rolesService);
+  });
+
+  it('returns registration counts for the selected period', async () => {
+    const data = [{ period: '2026-12-01', count: 3 }];
+    repository.findRegistrationStats.mockResolvedValue(data);
+
+    await expect(
+      usersService.getRegistrationStats(RegistrationPeriod.WEEK),
+    ).resolves.toEqual({
+      period: RegistrationPeriod.WEEK,
+      data,
+    });
+    expect(repository.findRegistrationStats).toHaveBeenCalledWith(
+      RegistrationPeriod.WEEK,
+    );
+  });
+
+  it('exports selected-period user details and registration counts to Excel', async () => {
+    repository.findRegistrationStats.mockResolvedValue([
+      { period: '2026-12-01', count: 1 },
+    ]);
+    repository.findRegistrationUsers.mockResolvedValue([
+      Object.assign(new User(), {
+        id: 'user-id',
+        name: 'Amina Mballa',
+        email: 'amina@example.com',
+        status: 'ACTIVE',
+        createdAt: new Date('2026-12-01T10:00:00.000Z'),
+        updatedAt: new Date('2026-12-02T10:00:00.000Z'),
+        firstLoginAt: null,
+        lastLoginAt: null,
+        loginCount: 0,
+        mustChangePassword: false,
+        userRoles: [{ role: { label: 'Administrateur' }, expiresAt: null }],
+      }),
+    ]);
+
+    const file = await usersService.exportRegistrationWorkbook(
+      RegistrationPeriod.MONTH,
+    );
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(file);
+
+    expect(workbook.worksheets.map(({ name }) => name)).toEqual([
+      'Évolution',
+      'Utilisateurs',
+    ]);
+    expect(workbook.getWorksheet('Évolution')?.getRow(2).getCell(2).value).toBe(
+      1,
+    );
+    expect(
+      workbook.getWorksheet('Utilisateurs')?.getRow(2).getCell(3).value,
+    ).toBe('amina@example.com');
+    const userHeaders = workbook
+      .getWorksheet('Utilisateurs')
+      ?.getRow(1)
+      .values?.map(String);
+    expect(userHeaders).toContain('Adresse e-mail');
+    expect(userHeaders).not.toContain('passwordHash');
+    expect(userHeaders).not.toContain('resetPasswordTokenHash');
+    expect(repository.findRegistrationUsers).toHaveBeenCalledWith(
+      RegistrationPeriod.MONTH,
+    );
   });
 
   it('normalizes email, hashes the password, and returns no credential fields', async () => {

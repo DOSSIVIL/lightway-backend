@@ -10,6 +10,7 @@ import {
   Patch,
   Post,
   Query,
+  StreamableFile,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -18,6 +19,7 @@ import {
   ApiNoContentResponse,
   ApiOkResponse,
   ApiOperation,
+  ApiProduces,
   ApiTags,
 } from '@nestjs/swagger';
 import { CurrentUser } from '../../core/common/decorators/current-user.decorator.js';
@@ -28,6 +30,8 @@ import { PasswordChangeGuard } from '../../core/common/guards/password-change.gu
 import type { AuthenticatedUser } from './auth/interfaces/authenticated-user.interface.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
 import { ListUsersQueryDto } from './dto/list-users-query.dto.js';
+import { RegistrationStatsQueryDto } from './dto/registration-stats-query.dto.js';
+import { RegistrationStatsResponseDto } from './dto/registration-stats-response.dto.js';
 import { AssignUserRoleDto } from './roles/dto/assign-user-role.dto.js';
 import { UpdateUserDto } from './dto/update-user.dto.js';
 import { UpdateUserStatusDto } from './dto/update-user-status.dto.js';
@@ -49,6 +53,37 @@ export class UsersController {
   @ApiOkResponse({ type: UsersPageResponseDto })
   findAll(@Query() query: ListUsersQueryDto) {
     return this.usersService.findAll(query);
+  }
+
+  @Get('analytics/registrations')
+  @RequirePermissions('user:read')
+  @ApiOperation({ summary: 'Get account creation counts by time period' })
+  @ApiOkResponse({ type: RegistrationStatsResponseDto })
+  registrationStats(@Query() query: RegistrationStatsQueryDto) {
+    return this.usersService.getRegistrationStats(query.period);
+  }
+
+  @Get('analytics/registrations/export')
+  @RequirePermissions('user:read', 'stats:export')
+  @ApiOperation({ summary: 'Export registration statistics and users to Excel' })
+  @ApiProduces(
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  )
+  @ApiOkResponse({
+    description: 'Excel workbook containing the selected period and users',
+    schema: { type: 'string', format: 'binary' },
+  })
+  async exportRegistrationData(
+    @Query() query: RegistrationStatsQueryDto,
+  ): Promise<StreamableFile> {
+    const file = await this.usersService.exportRegistrationWorkbook(
+      query.period,
+    );
+    const date = new Date().toISOString().slice(0, 10);
+    return new StreamableFile(file, {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      disposition: `attachment; filename="lightway-utilisateurs-${query.period}-${date}.xlsx"`,
+    });
   }
 
   @Get(':id')
