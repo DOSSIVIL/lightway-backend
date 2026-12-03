@@ -23,6 +23,18 @@ export class User {
   @Column({ type: 'varchar', length: 2048, nullable: true })
   avatarUrl!: string | null;
 
+  @Column({ type: 'varchar', length: 50, nullable: true })
+  mobileConsentVersion!: string | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  mobileConsentAt!: Date | null;
+
+  @Column({ type: 'boolean', default: false })
+  mobileProfileCompleted!: boolean;
+
+  @Column({ type: 'varchar', length: 20, nullable: true })
+  vehicleType!: string | null;
+
   @Column({ type: 'varchar', select: false })
   passwordHash!: string;
 
