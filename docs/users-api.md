@@ -19,6 +19,8 @@ User passwords and reset-token hashes are never returned by the API.
 
 The service synchronizes entity tables automatically outside production. See
 [`database.md`](./database.md) for PostgreSQL setup. Keep `.env` private.
+For production, add the nullable Google profile URL column before deploying:
+`ALTER TABLE users ADD COLUMN IF NOT EXISTS "avatarUrl" varchar(2048);`
 
 ## Roles
 

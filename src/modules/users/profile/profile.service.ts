@@ -25,6 +25,7 @@ export class ProfileService {
       id: user.id,
       name: user.name,
       email: user.email,
+      avatarUrl: user.avatarUrl ?? null,
       status: user.status,
       mustChangePassword: user.mustChangePassword,
       firstLoginAt: user.firstLoginAt,

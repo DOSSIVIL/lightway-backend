@@ -26,6 +26,7 @@ export class ProfileController {
         id: { type: 'string', format: 'uuid' },
         name: { type: 'string' },
         email: { type: 'string', format: 'email' },
+        avatarUrl: { type: 'string', format: 'uri', nullable: true },
         status: { type: 'string', enum: ['PENDING', 'ACTIVE', 'SUSPENDED'] },
         mustChangePassword: { type: 'boolean' },
         firstLoginAt: { type: 'string', format: 'date-time', nullable: true },

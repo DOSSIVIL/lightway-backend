@@ -20,6 +20,9 @@ export class User {
   @Column({ type: 'varchar', length: 254, unique: true })
   email!: string;
 
+  @Column({ type: 'varchar', length: 2048, nullable: true })
+  avatarUrl!: string | null;
+
   @Column({ type: 'varchar', select: false })
   passwordHash!: string;
 

@@ -22,6 +22,7 @@ describe('ProfileService', () => {
       id: 'user-id',
       name: 'Amina Lightway',
       email: 'amina@example.com',
+      avatarUrl: 'https://lh3.googleusercontent.com/avatar',
       status: UserStatus.ACTIVE,
       mustChangePassword: false,
       firstLoginAt: null,
@@ -51,6 +52,7 @@ describe('ProfileService', () => {
         expiresAt,
       },
     ]);
+    expect(profile.avatarUrl).toBe('https://lh3.googleusercontent.com/avatar');
     expect(profile).not.toHaveProperty('passwordHash');
     expect(findOne).toHaveBeenCalledWith({
       where: { id: 'user-id' },
