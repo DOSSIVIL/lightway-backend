@@ -39,6 +39,10 @@ are preserved once a role has permission assignments. `ADMIN` cannot assign
 roles at or above its own level; only `SUPER_ADMIN` can manage roles at level 80
 or higher.
 
+The roles of an administrator account (`ADMIN` or `SUPER_ADMIN`) can never be
+changed through `POST /users/:id/roles` or `DELETE /users/:id/roles/:roleId`
+(403), not even by a `SUPER_ADMIN`.
+
 ## Postman authentication
 
 1. Send `POST /auth/login` with the bootstrap credentials:
@@ -105,6 +109,20 @@ These endpoints also require a bearer token and the listed permission:
 | `POST` | `/roles/:id/permissions` | `permission:assign` | Assign permission codes |
 | `DELETE` | `/roles/:id/permissions/:permissionId` | `permission:assign` | Revoke a permission |
 | `GET` | `/permissions` | `permission:read` | List available permission codes |
+
+Example `POST /roles` (weight from 10 to 100, permissions created in the same
+transaction; except for `SUPER_ADMIN`, the weight must stay below 80 and the
+permissions must be ones the creator has):
+
+```json
+{
+  "code": "ROAD_MAINTENANCE",
+  "label": "Road Maintenance Officer",
+  "description": "Reports and tracks road maintenance incidents.",
+  "level": 20,
+  "permissionCodes": ["danger_point:read", "report:read"]
+}
+```
 
 Example `POST /roles/:id/permissions`:
 
