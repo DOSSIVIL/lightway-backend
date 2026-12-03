@@ -29,6 +29,8 @@ import { CreateRoleDto } from './dto/create-role.dto.js';
 import { RoleResponseDto } from './dto/role-response.dto.js';
 import { UpdateRoleDto } from './dto/update-role.dto.js';
 import { RolesService } from './roles.service.js';
+import { CurrentUser } from '../../../core/common/decorators/current-user.decorator.js';
+import type { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface.js';
 import { ApiConflict, ApiNotFound, ApiProtected, ApiValidationError } from '../../../core/common/swagger/api-errors.js';
 
 @ApiTags('roles')
@@ -54,14 +56,17 @@ export class RolesController {
   @RequirePermissions('role:create')
   @ApiOperation({
     summary: 'Create a custom role',
-    description: 'Creates a custom (non-system) role without permissions; assign them with POST /roles/{id}/permissions. Required permission: `role:create`.',
+    description:
+      'Creates a custom (non-system) role with its weight (10 to 100) and its permissions, in one transaction. ' +
+      'Except for SUPER_ADMIN, the creator must be ADMIN, the weight must stay below 80 and the permissions must be ones the creator has (403). ' +
+      'Required permission: `role:create`.',
   })
   @ApiProtected('role:create')
   @ApiValidationError()
   @ApiConflict('A role with this code already exists.')
   @ApiCreatedResponse({ type: RoleResponseDto })
-  create(@Body() dto: CreateRoleDto) {
-    return this.rolesService.createRole(dto);
+  create(@Body() dto: CreateRoleDto, @CurrentUser() actor: AuthenticatedUser) {
+    return this.rolesService.createRole(dto, actor.id);
   }
 
   @Patch(':id')

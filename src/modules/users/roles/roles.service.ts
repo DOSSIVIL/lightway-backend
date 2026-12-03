@@ -256,18 +256,55 @@ export class RolesService implements OnApplicationBootstrap {
     return role;
   }
 
-  async createRole(dto: CreateRoleDto): Promise<RoleResponseDto> {
+  /**
+   * Crée un rôle personnalisé avec son poids et ses permissions (une seule
+   * transaction : jamais de rôle sans droit). Hors SUPER_ADMIN : créateur
+   * ADMIN, poids < 80, et seulement des permissions qu'il possède lui-même.
+   */
+  async createRole(dto: CreateRoleDto, actorId: string): Promise<RoleResponseDto> {
+    const codes = [...new Set(dto.permissionCodes)];
+    if (codes.length === 0) {
+      throw new ConflictException('A role must have at least one permission');
+    }
+    const permissions = await this.permissionRepository.findBy({
+      code: In(codes),
+    });
+    if (permissions.length !== codes.length) {
+      throw new NotFoundException('One or more permissions were not found');
+    }
+
+    const actorRoleCodes = await this.getUserRoleCodes(actorId);
+    if (!actorRoleCodes.includes(SystemRoleCode.SUPER_ADMIN)) {
+      if (!actorRoleCodes.includes(SystemRoleCode.ADMIN) || dto.level >= 80) {
+        throw new ForbiddenException(
+          'You cannot create a role at or above your access level',
+        );
+      }
+      if (!(await this.userHasPermissions(actorId, codes))) {
+        throw new ForbiddenException(
+          'You cannot create a role with permissions you do not have',
+        );
+      }
+    }
+
     try {
-      const role = await this.roleRepository.save(
-        this.roleRepository.create({
-          code: dto.code,
-          label: dto.label,
-          description: dto.description,
-          level: dto.level,
-          isSystem: false,
-        }),
-      );
-      return this.toRoleResponse(role);
+      const roleId = await this.roleRepository.manager.transaction(async (manager) => {
+        const roles = manager.getRepository(Role);
+        const role = await roles.save(
+          roles.create({
+            code: dto.code,
+            label: dto.label,
+            description: dto.description,
+            level: dto.level,
+            isSystem: false,
+          }),
+        );
+        await manager.getRepository(RolePermission).insert(
+          permissions.map(({ id }) => ({ roleId: role.id, permissionId: id })),
+        );
+        return role.id;
+      });
+      return this.toRoleResponse(await this.findRoleById(roleId));
     } catch (error) {
       if (this.isUniqueViolation(error)) {
         throw new ConflictException(`Role ${dto.code} already exists`);
@@ -405,6 +442,7 @@ export class RolesService implements OnApplicationBootstrap {
       throw new ConflictException('Role expiry must be in the future');
     }
     const role = await this.findRoleByCode(roleCode);
+    await this.assertTargetNotAdministrator(userId);
     await this.assertCanAssignRole(actorId, role);
 
     const existing = await this.userRoleRepository.findOneBy({
@@ -438,6 +476,7 @@ export class RolesService implements OnApplicationBootstrap {
     roleId: string,
   ): Promise<void> {
     const role = await this.findRoleById(roleId);
+    await this.assertTargetNotAdministrator(userId);
     const actorRoles = await this.getUserRoleCodes(actorId);
     if (!actorRoles.includes(SystemRoleCode.SUPER_ADMIN)) {
       if (!actorRoles.includes(SystemRoleCode.ADMIN) || role.level >= 80) {
@@ -534,6 +573,19 @@ export class RolesService implements OnApplicationBootstrap {
 
     return new Set(grants.map(({ code }) => code)).size ===
       new Set(requiredPermissions).size;
+  }
+
+  /** Les rôles d'un administrateur (ADMIN ou SUPER_ADMIN) ne se modifient pas. */
+  async assertTargetNotAdministrator(userId: string): Promise<void> {
+    const codes = await this.getUserRoleCodes(userId);
+    if (
+      codes.includes(SystemRoleCode.SUPER_ADMIN) ||
+      codes.includes(SystemRoleCode.ADMIN)
+    ) {
+      throw new ForbiddenException(
+        'The roles of an administrator account cannot be changed',
+      );
+    }
   }
 
   async assertCanAssignRole(actorId: string, targetRole: Role): Promise<void> {
